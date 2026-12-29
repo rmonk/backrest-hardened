@@ -13,10 +13,11 @@ upstream's own `Dockerfile.alpine`.
 |---|---|---|
 | `backrest`, `docker-entrypoint` | goreleaser build (go1.26.0 at v1.14.1) | built from the tag with current Go; modules in `overlay/go-bumps.txt` raised to latest |
 | `restic` | release binary downloaded by `backrest --install-deps-only` | the exact version backrest requires (read from `RequiredResticVersion`), built from source with current Go and the same module bumps |
+| `rclone` | Alpine's package, replaced by the latest release binary (`rclone selfupdate`) | latest stable release, built from source with current Go and the same module bumps |
 | Alpine packages | frozen at release time (`alpine:latest` on that day) | `apk upgrade`, rebuilt weekly |
 | Web UI | built by goreleaser hook | built in a Node stage from `webui/` with pnpm 9 |
 
-Upstream's package list, `rclone selfupdate`, entrypoint and layout are kept as they are, because the runtime stage is
+The rest of upstream's package list, the entrypoint and the layout are kept as they are, because the runtime stage is
 upstream's file with anchored edits (`scripts/harden-dockerfile.py`). If upstream restructures `Dockerfile.alpine`,
 the build fails instead of shipping something unhardened.
 
