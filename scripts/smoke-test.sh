@@ -55,6 +55,14 @@ $docker exec -e RESTIC_PASSWORD=smoke -e RESTIC_REPOSITORY=/tmp/smoke-repo "$nam
 '
 echo "smoke: restic check + restore OK"
 
+# rclone is built from source: restic must be able to use it as a backend.
+$docker exec -e RESTIC_PASSWORD=smoke -e RESTIC_REPOSITORY=rclone::local:/tmp/smoke-rclone "$name" sh -eu -c '
+  restic init -q
+  restic backup -q /tmp/smoke-data
+  restic check --read-data -q
+' || { echo "smoke: FAIL restic backup through rclone"; exit 1; }
+echo "smoke: restic backup through rclone OK"
+
 $docker exec "$name" sh -eu -c 'restic version; rclone version | sed -n 1p; ssh -V 2>&1; docker --version; curl --version | sed -n 1p'
 # The image's HEALTHCHECK must exist and pass. (podman keeps it only in Docker-format images:
 # build with `--format docker`; CI pushes Docker v2 manifests for the same reason.)

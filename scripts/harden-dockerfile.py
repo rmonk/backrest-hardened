@@ -7,7 +7,8 @@ entrypoint, layout) and change it to:
 
   * build the web UI, backrest and docker-entrypoint from source with a current Go
     toolchain and bumped Go dependencies,
-  * build restic (the version backrest requires) from source the same way, and
+  * build restic (the version backrest requires) and rclone (latest stable, which upstream
+    downloads as a release binary) from source the same way, and
   * check that upstream still runs `apk upgrade` on the runtime packages.
 
 Every edit is anchored and must match exactly once; if upstream restructures the
@@ -71,6 +72,22 @@ RUN set -eux; \\
     go build -trimpath -tags selfupdate,disable_grpc_modules -ldflags "-s -w" -o /out/restic ./cmd/restic; \\
     go version -m /out/restic | head -n 3
 
+FROM --platform=$BUILDPLATFORM {GO_IMAGE} AS rclone-build
+ARG TARGETOS
+ARG TARGETARCH
+ARG TARGETVARIANT
+ARG RCLONE_VERSION
+ENV CGO_ENABLED=0 GOTOOLCHAIN=local
+COPY hardening/ /hardening/
+RUN set -eux; \\
+    apk add --no-cache git; \\
+    git clone --depth 1 --branch "$RCLONE_VERSION" https://github.com/rclone/rclone.git /src; \\
+    cd /src; \\
+    sh /hardening/go-bump.sh /hardening/go-bumps.txt; \\
+    export GOOS="$TARGETOS" GOARCH="$TARGETARCH" GOARM="${{TARGETVARIANT#v}}"; \\
+    go build -trimpath -ldflags "-s -w -X github.com/rclone/rclone/fs.Version=$RCLONE_VERSION" -o /out/rclone .; \\
+    go version -m /out/rclone | head -n 3
+
 # ---------------------------------------------------------------------------
 # upstream runtime stage (Dockerfile.alpine), hardened
 # ---------------------------------------------------------------------------
@@ -96,6 +113,16 @@ def main(src, dst):
     if len(re.findall(r'^RUN apk upgrade --no-cache && \\\n    apk --no-cache add ', text, re.M)) != 1:
         sys.exit("harden-dockerfile: upstream Dockerfile.alpine no longer runs `apk upgrade` before "
                  "`apk add`, update scripts/harden-dockerfile.py")
+
+    # rclone: our source build instead of Alpine's package replaced by a downloaded release binary.
+    text = sub_once(text,
+                    r'^(    apk --no-cache add tini ca-certificates curl bash )rclone (openssh tzdata docker-cli) && \\\n'
+                    r'    if \[ "\$TARGETVARIANT" != "v6" \]; then \\\n'
+                    r'        rclone selfupdate --stable --output /tmp/rclone && \\\n'
+                    r'(?:        .*\n)+?'
+                    r'    fi\n',
+                    r'\1\2\nCOPY --from=rclone-build /out/rclone /usr/bin/rclone\n', "rclone install")
+    text = re.sub(r'^# Upgrade base packages for latest Alpine.*\n(?:# .*\n)+', '', text, flags=re.M)
 
     # Binaries from our build stages instead of goreleaser's staging dir.
     text = sub_once(text, r'^COPY \$TARGETPLATFORM/backrest /backrest$',
