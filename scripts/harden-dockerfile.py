@@ -8,7 +8,7 @@ entrypoint, layout) and change it to:
   * build the web UI, backrest and docker-entrypoint from source with a current Go
     toolchain and bumped Go dependencies,
   * build restic (the version backrest requires) from source the same way, and
-  * `apk upgrade` the runtime packages.
+  * check that upstream still runs `apk upgrade` on the runtime packages.
 
 Every edit is anchored and must match exactly once; if upstream restructures the
 file the script fails instead of producing an unhardened image.
@@ -92,9 +92,10 @@ def main(src, dst):
     if len(re.findall(r'^FROM ', text, re.M)) != 1:
         sys.exit("harden-dockerfile: expected a single-stage upstream Dockerfile.alpine")
 
-    # Runtime packages: upgrade everything first.
-    text = sub_once(text, r'^RUN apk (--no-cache add )',
-                    r'RUN apk upgrade --no-cache && \\\n    apk \1', "apk add")
+    # Runtime packages: upstream upgrades everything first (since v1.15); make sure it still does.
+    if len(re.findall(r'^RUN apk upgrade --no-cache && \\\n    apk --no-cache add ', text, re.M)) != 1:
+        sys.exit("harden-dockerfile: upstream Dockerfile.alpine no longer runs `apk upgrade` before "
+                 "`apk add`, update scripts/harden-dockerfile.py")
 
     # Binaries from our build stages instead of goreleaser's staging dir.
     text = sub_once(text, r'^COPY \$TARGETPLATFORM/backrest /backrest$',
